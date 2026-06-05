@@ -1,0 +1,1 @@
+export const mockUsers = [{ id: "E001", name: "Nattawan P.", role: "Employee", department: "Engineering" }, { id: "M001", name: "Somchai K.", role: "Manager", department: "Product" }, { id: "A001", name: "Admin 1Moby", role: "Admin", department: "HR" }];

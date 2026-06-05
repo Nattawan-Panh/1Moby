@@ -1,0 +1,1 @@
+export function RadarChartCard() { return <div className="card"><h3>Radar Chart</h3><div className="fake-chart"><span style={{height:"72%"}}/><span style={{height:"48%"}}/><span style={{height:"90%"}}/></div></div>; }
