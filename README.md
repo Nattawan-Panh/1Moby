@@ -264,3 +264,18 @@ db/                      schema.ts, migrations/, seed.ts, import-excel.ts, data/
 lib/services/            assessment, recommend (AI), lms, gamification, notify, reminders, log
 lib/                     session/RBAC, constants, nav, i18n, queries
 ```
+
+### UI versions (original v1 design + new pages)
+
+Employee and manager pages use the **original v1 design** (from the first prototype), now fed by the database:
+
+- `components/v1/employee/*`, `components/v1/login/*` — original main version (dashboard, my assessment, competency profile, IDP, learning, missions, login)
+- `components/v1/nested/*` — original nested version (course catalog/detail, lesson player, certificate, learning history, points & badges, point history, notifications, team dashboard/assessment/competency/IDP/learning/members)
+- `components/v1/shell.tsx` — v1 sidebar/topbar with TH/EN and light/dark toggle
+- Pages listed in `components/v1/ported.ts` render the v1 UI; every other page (admin console, rewards, assessment form, manager evaluation, IDP goal detail, leaderboard, pre/post-test) keeps the new design inside a `.nx` island.
+
+CSS: the source files live in `styles/` and are scoped by scripts so the two designs never clash. After editing anything in `styles/`, run:
+
+```bash
+npm run css   # regenerates app/globals.css, app/v1.css, app/v1-team.css
+```

@@ -1,145 +1,144 @@
-import Link from "next/link";
-import { eq } from "drizzle-orm";
-import { BookOpen, CheckCircle2, Clock, Award, ChevronRight, Route } from "lucide-react";
+import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getLang, requireUser } from "@/lib/session";
-import { tr } from "@/lib/i18n";
-import { myEnrollments } from "@/lib/queries";
 import { recommendForUser } from "@/lib/services/recommend";
-import { enrollCourse } from "../actions";
-import { Card, Bar, Badge, StatusBadge, Tabs, Empty, daysUntil, fmtDate } from "@/components/ui";
-import { Submit } from "@/components/client";
+import { daysUntil, fmtDate } from "@/components/ui";
+import { V1Data } from "@/components/v1/data";
+import MyLearningPage from "@/components/v1/employee/learning/MyLearningPage";
+import type { CourseItem, LearningPathStep, LearningStatus, LearningTab, LearningTone } from "@/components/v1/employee/learning/myLearningTypes";
+
+const L = (th: string, en: string = th) => ({ th, en });
+const TONES: LearningTone[] = ["purple", "blue", "orange", "green"];
+const TAB_ALIAS: Record<string, LearningTab> = { mine: "my-courses", rec: "recommended", recommended: "recommended", all: "catalog", catalog: "catalog", paths: "path", path: "path" };
 
 export default async function MyLearning({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await requireUser();
   const lang = await getLang();
-  const t = tr(lang);
-  const { tab = "mine" } = await searchParams;
-  const ens = await myEnrollments(user.id);
-  const active = ens.filter((e) => e.status === "IN_PROGRESS" || e.status === "ENROLLED" || e.status === "LOCKED");
-  const done = ens.filter((e) => e.status === "COMPLETED");
-  const certs = await db.query.certificates.findMany({ where: eq(schema.certificates.userId, user.id), with: { course: true } });
-  const recs = (await recommendForUser(user.id)).flatMap((r) => r.courses.map((c) => ({ ...c, competency: r.competency, gap: r.gap })));
-  const enrolledIds = new Set(ens.map((e) => e.courseId));
-  const recNew = recs.filter((c, i, arr) => !enrolledIds.has(c.id) && arr.findIndex((x) => x.id === c.id) === i);
-  const paths = await db.query.learningPaths.findMany({ with: { courses: { with: { course: true } } } });
-  const myPaths = paths.filter((p) => p.audience === "ALL" || p.audience.split(",").includes(user.level));
-  const minutesLeft = (e: (typeof ens)[number]) => Math.round(e.course.durationMin * (1 - e.progress / 100));
-  const learnedMin = ens.reduce((a, e) => a + Math.round((e.course.durationMin * e.progress) / 100), 0);
-  const deadlines = active.filter((e) => e.dueDate).sort((a, b) => a.dueDate!.getTime() - b.dueDate!.getTime()).slice(0, 3);
-  const typeTag = (cat: string) => cat === "Software Engineering" ? <Badge tone="blue">Technical Skill</Badge> : cat === "Leadership" ? <Badge tone="teal">Leadership</Badge> : <Badge tone="purple">Core Competency</Badge>;
+  const { tab } = await searchParams;
 
-  const tabs = [
-    { key: "mine", label: t("การเรียนของฉัน", "My Learning"), href: "/me/learning" },
-    { key: "all", label: t("คอร์สทั้งหมด", "All Courses"), href: "/me/learning/catalog" },
-    { key: "paths", label: "Learning Paths", href: "/me/learning?tab=paths" },
-    { key: "rec", label: t("แนะนำสำหรับคุณ", "Recommended for You"), href: "/me/learning?tab=rec", count: recNew.length },
-    { key: "done", label: t("เรียนจบแล้ว", "Completed"), href: "/me/learning?tab=done", count: done.length },
+  const allCourses = await db.query.courses.findMany({
+    where: eq(schema.courses.published, true),
+    with: { lessons: true, questions: true, competencies: { with: { competency: true } } },
+    orderBy: (c, { asc }) => [asc(c.title)],
+  });
+  const ens = await db.query.enrollments.findMany({ where: eq(schema.enrollments.userId, user.id) });
+  const lp = ens.length
+    ? await db.query.lessonProgress.findMany({ where: inArray(schema.lessonProgress.enrollmentId, ens.map((e) => e.id)) })
+    : [];
+  const certs = await db.query.certificates.findMany({ where: eq(schema.certificates.userId, user.id), orderBy: (c, { desc }) => [desc(c.issuedAt)] });
+  const recs = await recommendForUser(user.id);
+  const recIds = new Set(recs.flatMap((r) => r.courses.map((c) => c.id)));
+  const byCourse = new Map(ens.map((e) => [e.courseId, e]));
+  const certSet = new Set(certs.map((c) => c.courseId));
+
+  const courses: CourseItem[] = allCourses
+    .map((c, i) => {
+      const e = byCourse.get(c.id);
+      const lessonsDone = e ? lp.filter((p) => p.enrollmentId === e.id && p.completedAt).length : 0;
+      const quizLessons = new Set(c.questions.filter((q) => q.kind === "QUIZ" && q.lessonId).map((q) => q.lessonId));
+      const quizDone = e ? lp.filter((p) => p.enrollmentId === e.id && p.quizScore !== null && quizLessons.has(p.lessonId)).length : 0;
+      const quizStatus: LearningStatus = !quizLessons.size ? "Not Available" : !e ? "Not Started" : quizDone >= quizLessons.size ? "Completed" : quizDone ? "In Progress" : "Not Started";
+      const passed = e?.status === "COMPLETED";
+      const postTestStatus: LearningStatus = passed ? "Passed" : e?.posttestAttempts ? "In Progress" : e && lessonsDone >= c.lessons.length && c.lessons.length ? "Pending" : "Not Started";
+      const hasCert = certSet.has(c.id);
+      const comps = c.competencies.map((x) => x.competency);
+      const title = lang === "th" && c.titleTh ? c.titleTh : c.title;
+      return {
+        id: c.id,
+        title: L(c.titleTh || c.title, c.title),
+        subtitle: L(`${c.category} · ${c.durationMin} นาที`, `${c.category} · ${c.durationMin} min`),
+        source: "Learning" as const,
+        category: L(c.difficulty),
+        imageLabel: title.toUpperCase(),
+        tags: comps.slice(0, 3).map((x) => L(x.nameTh || x.nameEn, x.nameEn)),
+        competencyTags: [...new Set(comps.map((x) => x.group))].map((g) => L(g)),
+        skillTags: [],
+        courseProgress: e?.progress ?? 0,
+        lessonCompleted: lessonsDone,
+        lessonTotal: c.lessons.length,
+        quizStatus,
+        postTestStatus,
+        certificateStatus: (hasCert ? "Completed" : passed ? "Pending" : "Not Available") as LearningStatus,
+        isEnrolled: !!e,
+        isRecommended: recIds.has(c.id),
+        canViewCertificate: hasCert,
+        actionHref: `/me/learning/course/${c.id}`,
+        detailHref: `/me/learning/course/${c.id}`,
+        certificateHref: `/me/learning/certificate/${c.id}`,
+        tone: TONES[i % TONES.length],
+      };
+    })
+    // enrolled first (active before completed), then recommended, then the rest
+    .sort((a, b) => Number(b.isEnrolled) - Number(a.isEnrolled) || Number(a.courseProgress === 100) - Number(b.courseProgress === 100) || Number(b.isRecommended) - Number(a.isRecommended));
+
+  const enrolled = courses.filter((c) => c.isEnrolled);
+  const active = ens.filter((e) => e.status !== "COMPLETED");
+  const overall = enrolled.length ? Math.round(enrolled.reduce((s, c) => s + c.courseProgress, 0) / enrolled.length) : 0;
+  const lessonsDone = enrolled.reduce((s, c) => s + c.lessonCompleted, 0);
+  const lessonsTotal = enrolled.reduce((s, c) => s + c.lessonTotal, 0);
+  const posttestTaken = ens.filter((e) => e.posttestAttempts > 0).length;
+  const posttestPassed = ens.filter((e) => e.status === "COMPLETED").length;
+  const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+
+  const learningKpis = [
+    { title: L("คอร์สที่กำลังเรียน", "Active Courses"), value: String(active.length), detail: L("คอร์ส Learning ที่ลงทะเบียนไว้", "Enrolled learning courses"), progress: pct(active.length, Math.max(1, ens.length)), icon: "📘", tone: "blue" as const },
+    { title: L("ความคืบหน้าการเรียน", "Overall Learning Progress"), value: `${overall}%`, detail: L(`เฉลี่ยจาก ${enrolled.length} คอร์ส`, `Average of ${enrolled.length} courses`), progress: overall, icon: "📈", tone: "blue" as const },
+    { title: L("บทเรียนที่สำเร็จ", "Lessons Completed"), value: `${lessonsDone} / ${lessonsTotal}`, detail: L("บทเรียน Learning ที่เรียนครบ", "Completed learning lessons"), progress: pct(lessonsDone, lessonsTotal), icon: "✅", tone: "green" as const },
+    { title: L("Post-test ผ่านแล้ว", "Post-test Passed"), value: `${posttestPassed} / ${Math.max(posttestTaken, posttestPassed)}`, detail: L("ผ่านเกณฑ์หลังเรียน", "Passed post-learning tests"), progress: pct(posttestPassed, Math.max(posttestTaken, posttestPassed)), icon: "🧾", tone: "purple" as const },
+    { title: L("Certificate ที่ได้รับ", "Certificates Earned"), value: String(certs.length), detail: L("ใบรับรองที่พร้อมใช้งาน", "Available certificates"), progress: pct(certs.length, Math.max(1, ens.length)), icon: "🏅", tone: "orange" as const },
   ];
 
-  const side = (
-    <div className="stack">
-      <Card title={t("สรุปการเรียน", "Learning Summary")}>
-        <div className="stack" style={{ gap: 10 }}>
-          {[[BookOpen, t("คอร์สที่กำลังเรียน", "Courses in Progress"), active.length, "blue"], [CheckCircle2, t("เรียนจบแล้ว", "Completed Courses"), done.length, "green"],
-            [Clock, t("เวลาเรียน", "Learning Time"), `${Math.floor(learnedMin / 60)}h ${learnedMin % 60}m`, "orange"], [Award, t("ใบประกาศ", "Certificates Earned"), certs.length, "purple"]].map(([I, l, v, tone]) => {
-            const Icon = I as typeof Award;
-            return <div key={l as string} className="row small"><span className={`icon-tile tone-${tone}`} style={{ width: 28, height: 28, borderRadius: 8 }}><Icon size={15} /></span><span className="grow">{l as string}</span><b>{v as string}</b></div>;
-          })}
-        </div>
-      </Card>
-      <Card title={t("ใกล้ครบกำหนด", "Upcoming Deadlines")}>
-        {deadlines.length ? <div className="list">{deadlines.map((e) => { const d = daysUntil(e.dueDate)!; return (
-          <Link key={e.id} href={`/me/learning/course/${e.courseId}`} className="list-item" style={d <= 7 ? { background: "var(--orange-50)", borderColor: "#ffd9c4" } : undefined}>
-            <div className="grow"><b className="small">{e.course.title}</b><div className="xs" style={{ color: d <= 7 ? "var(--orange)" : "var(--muted)" }}>{t(`ครบกำหนดใน ${d} วัน`, `Due in ${d} days`)}</div></div><span className="link">{e.progress ? t("เรียนต่อ", "Continue") : t("เริ่ม", "Start")} ›</span>
-          </Link>); })}</div> : <p className="muted small">–</p>}
-      </Card>
-      <Card title={t("แนะนำสำหรับคุณ", "Recommended for You")} action={<Link href="/me/learning?tab=rec" className="link">{t("ดูทั้งหมด", "View All")}</Link>}>
-        <div className="list">{recNew.slice(0, 3).map((c) => (
-          <Link key={c.id} href={`/me/learning/course/${c.id}`} className="list-item"><span className="icon-tile tone-purple" style={{ width: 34, height: 34 }}><BookOpen size={16} /></span>
-            <div className="grow"><b className="small">{c.title}</b><div className="xs" style={{ color: "var(--red)" }}>Gap {c.gap} · {c.competency}</div></div><ChevronRight size={16} /></Link>
-        ))}{!recNew.length && <p className="muted small">{t("ไม่มีคอร์สแนะนำใหม่", "No new recommendations")}</p>}</div>
-      </Card>
-    </div>
-  );
+  const paths = await db.query.learningPaths.findMany({ with: { courses: { with: { course: true } } } });
+  const myPaths = paths.filter((p) => p.audience === "ALL" || p.audience.split(",").includes(user.level));
+  const learningPathSteps: LearningPathStep[] = myPaths.slice(0, 4).map((p, i) => {
+    const total = p.courses.length;
+    const done = p.courses.filter((pc) => byCourse.get(pc.courseId)?.status === "COMPLETED").length;
+    const started = p.courses.some((pc) => byCourse.has(pc.courseId));
+    return { order: i + 1, title: L(p.title), completedCourses: done, totalCourses: total, status: done >= total && total ? "Completed" : started ? "In Progress" : "Not Started" };
+  });
+
+  const learnedMin = ens.reduce((a, e) => a + Math.round(((allCourses.find((c) => c.id === e.courseId)?.durationMin ?? 0) * e.progress) / 100), 0);
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  const summaryItems = [
+    { icon: "⏱️", label: L("ชั่วโมงเรียนทั้งหมด", "Total Learning Hours"), value: `${Math.floor(learnedMin / 60)}h ${learnedMin % 60}m` },
+    { icon: "📗", label: L("คอร์สที่ได้รับมอบหมาย", "Assigned Courses"), value: String(ens.filter((e) => e.source !== "SELF").length) },
+    { icon: "⭐", label: L("คอร์สแนะนำ", "Recommended"), value: String(recIds.size) },
+    { icon: "✅", label: L("สำเร็จเดือนนี้", "Completed This Month"), value: String(ens.filter((e) => e.completedAt && e.completedAt >= monthStart).length) },
+  ];
+
+  const upcomingItems = active
+    .filter((e) => e.dueDate)
+    .sort((a, b) => +a.dueDate! - +b.dueDate!)
+    .slice(0, 3)
+    .map((e) => {
+      const c = allCourses.find((x) => x.id === e.courseId)!;
+      const d = daysUntil(e.dueDate) ?? 0;
+      return {
+        title: L(c.titleTh || c.title, c.title),
+        dueDate: L(`ครบกำหนด ${fmtDate(e.dueDate, "th")}`, `Due: ${fmtDate(e.dueDate, "en")}`),
+        remaining: d < 0 ? L(`เลยกำหนด ${-d} วัน`, `${-d} days overdue`) : L(`เหลือ ${d} วัน`, `${d} days left`),
+      };
+    });
+
+  const recommendedFocus = recs.slice(0, 3).map((r) => {
+    const g = Math.abs(r.gap);
+    return {
+      title: L(r.competency),
+      detail: g >= 2 ? L("ช่องว่างทักษะลำดับสูง", "High priority skill gap") : L("ช่องว่างทักษะลำดับกลาง", "Medium priority skill gap"),
+      priority: g >= 2 ? L("High") : L("Medium"),
+      tone: (g >= 2 ? "orange" : "yellow") as "orange" | "yellow",
+    };
+  });
 
   return (
-    <>
-      <Tabs active={tab} items={tabs} />
-      {tab === "mine" && (
-        <div className="grid g-main">
-          <div className="stack">
-            <Card title={t("เรียนต่อ", "Continue Learning")}>
-              {active.length ? <div className="grid g3">{active.slice(0, 3).map((e) => (
-                <div key={e.id} className="card course-card" style={{ boxShadow: "none" }}>
-                  <div className="course-cover" style={{ background: `linear-gradient(135deg, ${e.course.coverColor}, #0a2a8f)` }}><StatusBadge status={e.status} lang={lang} /><BookOpen size={28} style={{ opacity: 0.4, alignSelf: "flex-end" }} /></div>
-                  <div className="course-body">
-                    <b>{e.course.title}</b>{typeTag(e.course.category)}
-                    <div className="row between xs muted"><span>{Math.floor(minutesLeft(e) / 60)}h {minutesLeft(e) % 60}m {t("เหลือ", "left")}</span><b style={{ color: "var(--primary)" }}>{e.progress}%</b></div>
-                    <Bar value={e.progress} />
-                    <div className="row between"><span className="xs" style={{ color: "var(--orange)" }}>{e.dueDate ? t(`ครบกำหนดใน ${daysUntil(e.dueDate)} วัน`, `Due in ${daysUntil(e.dueDate)} days`) : ""}</span>
-                      <Link href={`/me/learning/course/${e.courseId}`} className="btn btn-primary btn-sm">{e.progress ? t("เรียนต่อ", "Continue") : t("เริ่ม", "Start")}</Link></div>
-                  </div>
-                </div>
-              ))}</div> : <Empty title={t("ยังไม่มีคอร์สที่กำลังเรียน", "No active courses")}><Link href="/me/learning/catalog" className="link">{t("ดูคอร์สทั้งหมด", "Browse courses")} →</Link></Empty>}
-            </Card>
-            <Card title={t("คอร์สของฉัน", "My Courses")}>
-              <div className="table-wrap"><table className="t">
-                <thead><tr><th>{t("คอร์ส", "Course")}</th><th>{t("ประเภท", "Type")}</th><th style={{ width: 160 }}>{t("ความคืบหน้า", "Progress")}</th><th>{t("สถานะ", "Status")}</th><th>Pre / Post</th><th>{t("ที่มา", "Source")}</th></tr></thead>
-                <tbody>{ens.map((e) => (
-                  <tr key={e.id}><td><Link href={`/me/learning/course/${e.courseId}`} className="row"><span style={{ width: 26, height: 26, borderRadius: 6, background: e.course.coverColor, display: "inline-block" }} /><b>{e.course.title}</b></Link></td>
-                    <td>{typeTag(e.course.category)}</td><td><div className="xs bold" style={{ color: e.progress === 100 ? "var(--green)" : "var(--primary)" }}>{e.progress}%</div><Bar value={e.progress} tone={e.progress === 100 ? "green" : ""} /></td>
-                    <td><StatusBadge status={e.status} lang={lang} /></td><td className="small">{e.pretestScore ?? "–"}% / {e.posttestBest ?? "–"}%</td><td><Badge tone="gray">{e.source}</Badge></td></tr>
-                ))}</tbody>
-              </table></div>
-              {!ens.length && <Empty title={t("ยังไม่มีคอร์ส", "No courses")} />}
-            </Card>
-          </div>
-          {side}
-        </div>
-      )}
-      {tab === "paths" && (
-        <div className="stack">{myPaths.map((p) => {
-          const items = [...p.courses].sort((a, b) => a.order - b.order);
-          const doneN = items.filter((i) => done.some((d) => d.courseId === i.courseId)).length;
-          return (
-            <Card key={p.id} title={<b className="row" style={{ gap: 6 }}><Route size={16} color="var(--primary)" /> {p.title}</b>} action={<span className="pill">{doneN}/{items.length} {t("คอร์ส", "courses")}</span>} sub={p.description}>
-              <div className="row" style={{ gap: 0, alignItems: "stretch", overflowX: "auto" }}>
-                {items.map((i, idx) => { const st = ens.find((e) => e.courseId === i.courseId); return (
-                  <div key={i.courseId} className="row" style={{ gap: 0 }}>
-                    <Link href={`/me/learning/course/${i.courseId}`} className="stat-tile" style={{ width: 190, borderColor: st?.status === "COMPLETED" ? "#bfe8cd" : undefined, background: st?.status === "COMPLETED" ? "var(--green-50)" : undefined }}>
-                      <span className="xs muted">Step {idx + 1}</span><div className="small bold">{i.course.title}</div>
-                      <div className="mt8"><Bar value={st?.progress ?? 0} tone={st?.status === "COMPLETED" ? "green" : ""} /></div>
-                    </Link>
-                    {idx < items.length - 1 && <ChevronRight size={18} color="#b5bdca" style={{ margin: "0 4px" }} />}
-                  </div>
-                ); })}
-                {p.description.includes("project") && <><ChevronRight size={18} color="#b5bdca" style={{ margin: "auto 4px" }} /><Link href="/me/idp" className="stat-tile" style={{ width: 170, borderStyle: "dashed" }}><span className="xs muted">Final</span><div className="small bold">{t("โปรเจกต์ใน IDP (OJT)", "IDP Project (OJT)")}</div></Link></>}
-              </div>
-            </Card>
-          );
-        })}</div>
-      )}
-      {tab === "rec" && (
-        <Card title={t("คอร์สแนะนำจาก Gap Analysis", "Recommended from your Gap Analysis")}>
-          {recNew.length ? <div className="grid g3">{recNew.map((c) => (
-            <div key={c.id} className="card course-card">
-              <div className="course-cover" style={{ background: "linear-gradient(135deg,#7c3aed,#0a3fc4)" }}><span className="xs">{c.competency}</span><b>{c.title}</b></div>
-              <div className="course-body"><span className="xs" style={{ color: "var(--red)" }}>Gap {c.gap}</span><span className="xs muted">{c.durationMin} min</span>
-                <form action={enrollCourse}><input type="hidden" name="courseId" value={c.id} /><input type="hidden" name="source" value="RECOMMENDED" /><Submit className="btn btn-primary btn-sm btn-block">{t("ลงทะเบียน", "Enroll")}</Submit></form></div>
-            </div>
-          ))}</div> : <Empty title={t("ไม่มีคอร์สแนะนำใหม่", "No new recommendations")} />}
-        </Card>
-      )}
-      {tab === "done" && (
-        <Card title={t("คอร์สที่เรียนจบและใบประกาศ", "Completed courses & certificates")}>
-          {done.length ? <table className="t"><thead><tr><th>{t("คอร์ส", "Course")}</th><th>{t("วันที่จบ", "Completed")}</th><th>Pre-test</th><th>Post-test</th><th>{t("ใบประกาศ", "Certificate")}</th></tr></thead>
-            <tbody>{done.map((e) => (
-              <tr key={e.id}><td><b>{e.course.title}</b></td><td>{fmtDate(e.completedAt, lang)}</td><td>{e.pretestScore ?? "–"}%</td><td><b style={{ color: "var(--green)" }}>{e.posttestBest ?? "–"}%</b> <span className="xs muted">({e.posttestAttempts} {t("ครั้ง", "attempt(s)")})</span></td>
-                <td>{certs.some((c) => c.courseId === e.courseId) ? <Link href={`/me/learning/certificate/${e.courseId}`} className="btn btn-soft btn-sm"><Award /> {t("ดูใบประกาศ", "View")}</Link> : "–"}</td></tr>
-            ))}</tbody></table> : <Empty title={t("ยังไม่มีคอร์สที่เรียนจบ", "No completed courses")} />}
-        </Card>
-      )}
-    </>
+    <V1Data
+      value={{
+        initialTab: TAB_ALIAS[tab ?? ""] ?? "my-courses",
+        learningKpis, courses, learningPathSteps, upcomingItems, recommendedFocus, summaryItems,
+        certificateInfo: { count: certs.length, latestHref: certs[0] ? `/me/learning/certificate/${certs[0].courseId}` : null },
+      }}
+    >
+      <MyLearningPage />
+    </V1Data>
   );
 }

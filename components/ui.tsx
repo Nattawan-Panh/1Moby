@@ -132,7 +132,7 @@ export function GapNum({ gap }: { gap: number | null | undefined }) {
   return <b style={{ color }}>{gap > 0 ? `+${gap}` : gap}</b>;
 }
 
-const STATUS: Record<string, { tone: Tone; en: string; th: string }> = {
+export const STATUS: Record<string, { tone: Tone; en: string; th: string }> = {
   NOT_STARTED: { tone: "gray", en: "Not Started", th: "ยังไม่เริ่ม" },
   SELF_IN_PROGRESS: { tone: "yellow", en: "In Progress", th: "กำลังทำ" },
   SELF_SUBMITTED: { tone: "blue", en: "Awaiting Manager", th: "รอหัวหน้าประเมิน" },
