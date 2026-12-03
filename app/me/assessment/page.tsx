@@ -1,17 +1,30 @@
-import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
-import { CalendarDays, Target, Users, Code2, BarChart3, ClipboardCheck } from "lucide-react";
 import { db, schema } from "@/db";
 import { getLang, requireUser } from "@/lib/session";
-import { tr } from "@/lib/i18n";
 import { activeCycle } from "@/lib/services/assessment";
-import { Badge, Card, Empty, StatusBadge, Tabs, fmtDate, daysUntil, num, Bar } from "@/components/ui";
+import { fmtDate, daysUntil, num } from "@/components/ui";
+import { V1Data } from "@/components/v1/data";
+import MyAssessmentPage from "@/components/v1/employee/my-assessment/MyAssessmentPage";
+import type { AssessmentItem, AssessmentStatus, CompletedAssessmentItem, AssessmentHistoryItem } from "@/components/v1/employee/my-assessment/myAssessmentTypes";
 
-export default async function MyAssessment({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+const GROUPS = [
+  { key: "CORE", icon: "◎", tone: "blue", title: "Core Assessment", th: "สมรรถนะหลักขององค์กร", en: "Organization core competencies" },
+  { key: "MANAGERIAL", icon: "♙", tone: "purple", title: "Managerial Assessment", th: "สมรรถนะด้านการบริหารจัดการ", en: "Management competencies" },
+  { key: "FUNCTIONAL", icon: "</>", tone: "orange", title: "Functional Assessment", th: "สมรรถนะตามสายงาน", en: "Role-specific competencies" },
+] as const;
+
+const SUBMITTED = ["SELF_SUBMITTED", "MANAGER_IN_PROGRESS"];
+
+function v1Status(dbStatus: string, overdue: boolean): AssessmentStatus {
+  if (dbStatus === "COMPLETED") return "result-ready";
+  if (SUBMITTED.includes(dbStatus)) return "submitted";
+  if (overdue) return "overdue";
+  return dbStatus === "SELF_IN_PROGRESS" ? "in-progress" : "pending";
+}
+
+export default async function MyAssessment() {
   const user = await requireUser();
   const lang = await getLang();
-  const t = tr(lang);
-  const { tab = "pending" } = await searchParams;
   const cycle = await activeCycle();
   const all = await db.query.assessments.findMany({
     where: eq(schema.assessments.employeeId, user.id),
@@ -19,99 +32,118 @@ export default async function MyAssessment({ searchParams }: { searchParams: Pro
     orderBy: [desc(schema.assessments.createdAt)],
   });
   const current = all.find((a) => a.cycleId === cycle?.id);
-  const pending = all.filter((a) => a.cycle.status === "ACTIVE" && a.status !== "COMPLETED");
-  const completed = all.filter((a) => a.status === "COMPLETED" || a.cycle.status === "CLOSED");
-  const left = daysUntil(cycle?.selfDueDate);
-  const editable = current && ["NOT_STARTED", "SELF_IN_PROGRESS"].includes(current.status);
+  const left = daysUntil(cycle?.selfDueDate) ?? 0;
+  const due = cycle ? fmtDate(cycle.selfDueDate, lang) : "-";
+  const editable = !!current && ["NOT_STARTED", "SELF_IN_PROGRESS"].includes(current.status);
 
-  const groups = current ? [
-    { key: "CORE", icon: Target, tone: "blue", title: t("Core Assessment", "Core Assessment"), sub: t("สมรรถนะหลักขององค์กร", "Organization core competencies"), items: current.scores.filter((s) => s.competency.group === "CORE") },
-    { key: "MANAGERIAL", icon: Users, tone: "purple", title: t("Managerial Assessment", "Managerial Assessment"), sub: t("สมรรถนะด้านการบริหาร (ตามระดับ)", "Management competencies (by level)"), items: current.scores.filter((s) => s.competency.group === "MANAGERIAL") },
-    { key: "FUNCTIONAL", icon: Code2, tone: "orange", title: t("Functional Assessment", "Functional Assessment"), sub: t("สมรรถนะตามสายงาน", "Role-specific competencies"), items: current.scores.filter((s) => s.competency.group === "FUNCTIONAL") },
-  ].filter((g) => g.items.length) : [];
+  const currentCycle = cycle
+    ? {
+        title: cycle.name,
+        period: `${fmtDate(cycle.startDate, lang)} - ${fmtDate(cycle.endDate, lang)}`,
+        timeRemainingDays: Math.max(0, left),
+        cycleProgress: Math.round(
+          Math.min(1, Math.max(0, (Date.now() - +cycle.startDate) / Math.max(1, +cycle.endDate - +cycle.startDate))) * 100,
+        ),
+      }
+    : { title: lang === "th" ? "ยังไม่มีรอบการประเมินที่เปิดอยู่" : "No active assessment cycle", period: "-", timeRemainingDays: 0, cycleProgress: 0 };
+
+  const pendingAssessments: AssessmentItem[] = [];
+  if (current && current.status !== "COMPLETED") {
+    for (const g of GROUPS) {
+      const items = current.scores.filter((s) => s.competency.group === g.key);
+      if (!items.length) continue;
+      const done = items.filter((s) => s.selfScore !== null).length;
+      const status: AssessmentStatus = editable
+        ? left < 0 ? "overdue" : done === 0 ? "pending" : "in-progress"
+        : "submitted";
+      pendingAssessments.push({
+        id: g.key,
+        categoryTitle: { th: g.title, en: g.title },
+        categoryDescription: { th: g.th, en: g.en },
+        icon: g.icon,
+        iconTone: g.tone,
+        title: { th: g.title, en: g.title },
+        description: {
+          th: `ประเมิน ${items.length} สมรรถนะ · ทำแล้ว ${done}/${items.length}`,
+          en: `Assess ${items.length} competencies · ${done}/${items.length} done`,
+        },
+        competencyCount: items.length,
+        competencies: items.map((s) => ({ th: s.competency.nameTh || s.competency.nameEn, en: s.competency.nameEn })),
+        dueDate: due,
+        status,
+        href: `/me/assessment/${current.id}?g=${g.key}`,
+      });
+    }
+    if (current.kpis.length) {
+      const done = current.kpis.filter((k) => k.selfScore !== null).length;
+      pendingAssessments.push({
+        id: "KPI",
+        categoryTitle: { th: "KPI", en: "KPI" },
+        categoryDescription: { th: "ผลลัพธ์ของงาน (Key Performance Indicators)", en: "Work results (Key Performance Indicators)" },
+        icon: "▥",
+        iconTone: "green",
+        title: { th: "KPI Self-Review", en: "KPI Self-Review" },
+        description: { th: `ประเมินตนเอง ${current.kpis.length} ตัวชี้วัด`, en: `Self-rate ${current.kpis.length} KPIs` },
+        competencyCount: current.kpis.length,
+        competencies: current.kpis.map((k) => ({ th: k.title, en: k.title })),
+        dueDate: due,
+        status: editable ? (done === 0 ? "pending" : "in-progress") : "submitted",
+        href: `/me/assessment/${current.id}?g=KPI`,
+      });
+    }
+    if (editable) {
+      pendingAssessments.push({
+        id: "REVIEW",
+        categoryTitle: { th: "ตรวจทานและส่ง", en: "Review & Submit" },
+        categoryDescription: { th: "ตรวจทานคะแนนทั้งหมดก่อนส่งให้หัวหน้า", en: "Review all ratings before sending to your manager" },
+        icon: "✓",
+        iconTone: "gray",
+        title: { th: "ตรวจทานและส่งแบบประเมิน", en: "Review & Submit Assessment" },
+        description: { th: "ส่งแบบประเมินตนเองเมื่อประเมินครบทุกหัวข้อ", en: "Submit your self-assessment once every section is rated" },
+        competencyCount: 0,
+        competencies: [
+          { th: `ประเมินแล้ว ${current.scores.filter((s) => s.selfScore !== null).length}/${current.scores.length} สมรรถนะ`, en: `${current.scores.filter((s) => s.selfScore !== null).length}/${current.scores.length} competencies rated` },
+          { th: `KPI ${current.kpis.filter((k) => k.selfScore !== null).length}/${current.kpis.length}`, en: `KPI ${current.kpis.filter((k) => k.selfScore !== null).length}/${current.kpis.length}` },
+        ],
+        dueDate: due,
+        status: left < 0 ? "overdue" : "in-progress",
+        href: `/me/assessment/${current.id}?g=REVIEW`,
+      });
+    }
+  }
+
+  const finished = all.filter((a) => !["NOT_STARTED", "SELF_IN_PROGRESS"].includes(a.status));
+  const typesOf = (a: (typeof all)[number]) =>
+    GROUPS.filter((g) => a.scores.some((s) => s.competency.group === g.key)).map((g) => g.title.replace(" Assessment", "")).join(", ") || "-";
+  const resultOf = (a: (typeof all)[number]) =>
+    a.status === "COMPLETED"
+      ? { th: `คะแนนรวม ${num(a.finalScore)} / 4`, en: `Final ${num(a.finalScore)} / 4` }
+      : { th: "รอหัวหน้าประเมิน", en: "Waiting for manager" };
+
+  const completedAssessments: CompletedAssessmentItem[] = finished.map((a) => ({
+    id: a.id,
+    title: { th: a.cycle.name, en: a.cycle.name },
+    type: typesOf(a),
+    submittedOn: fmtDate(a.selfSubmittedAt ?? a.createdAt, lang),
+    status: v1Status(a.status, false),
+    result: resultOf(a),
+    href: `/me/assessment/${a.id}`,
+  }));
+
+  const assessmentHistory: AssessmentHistoryItem[] = all.map((a) => ({
+    id: a.id,
+    cycle: a.cycle.name,
+    period: `${fmtDate(a.cycle.startDate, lang)} - ${fmtDate(a.cycle.endDate, lang)}`,
+    type: typesOf(a),
+    status: v1Status(a.status, a.cycle.status === "CLOSED" && a.status !== "COMPLETED"),
+    submittedOn: a.selfSubmittedAt ? fmtDate(a.selfSubmittedAt, lang) : "-",
+    result: a.status === "COMPLETED" ? resultOf(a) : { th: "-", en: "-" },
+    href: `/me/assessment/${a.id}`,
+  }));
 
   return (
-    <>
-      <Tabs active={tab} items={[
-        { key: "pending", label: t("รอการประเมิน", "Pending Assessment"), href: "/me/assessment", count: pending.length },
-        { key: "completed", label: t("ประเมินแล้ว", "Completed Assessment"), href: "/me/assessment?tab=completed", count: completed.length },
-      ]} />
-
-      {tab === "pending" ? (
-        <>
-          {cycle ? (
-            <div className="hero">
-              <span className="hero-icon"><CalendarDays /></span>
-              <div>
-                <div className="label">{t("รอบปัจจุบัน", "Current Cycle")}</div>
-                <h3>{cycle.name}</h3>
-                <div style={{ opacity: 0.85 }}>{t("ช่วงประเมิน", "Assessment Period")}: {fmtDate(cycle.startDate, lang)} – {fmtDate(cycle.endDate, lang)} · {t("ประเมินตนเองภายใน", "Self due")} {fmtDate(cycle.selfDueDate, lang)}</div>
-              </div>
-              <div className="box"><div className="label">{t("เวลาที่เหลือ", "Time Remaining")}</div><b>{Math.max(0, left ?? 0)}</b><span className="small">{t("วัน", "days")}</span></div>
-            </div>
-          ) : <Card><Empty title={t("ยังไม่มีรอบการประเมินที่เปิดอยู่", "No active assessment cycle")} /></Card>}
-
-          {current && (
-            <>
-              <div className="row between">
-                <div className="row"><b>{t("สถานะ", "Status")}:</b> <StatusBadge status={current.status} lang={lang} /></div>
-                {editable && <Link href={`/me/assessment/${current.id}?g=REVIEW`} className="btn btn-primary">{t("ตรวจทานและส่ง", "Review & Submit")}</Link>}
-                {!editable && <Link href={`/me/assessment/${current.id}`} className="btn btn-outline">{t("ดูแบบประเมินที่ส่งแล้ว", "View submitted assessment")}</Link>}
-              </div>
-              {groups.map((g) => {
-                const Icon = g.icon;
-                const done = g.items.filter((s) => s.selfScore !== null).length;
-                return (
-                  <div key={g.key}>
-                    <div className="bold">{g.title}</div><div className="xs muted" style={{ marginBottom: 8 }}>{g.sub}</div>
-                    <Card>
-                      <div className="row" style={{ alignItems: "flex-start", gap: 16 }}>
-                        <span className={`icon-tile tone-${g.tone}`}><Icon /></span>
-                        <div className="grow">
-                          <h3 style={{ fontSize: 16, fontWeight: 800 }}>{g.title}</h3>
-                          <div className="muted small">{t(`ประเมิน ${g.items.length} สมรรถนะ`, `Assess ${g.items.length} competencies`)}</div>
-                          <div className="row wrap mt8">{g.items.map((s) => <span key={s.id} className="pill">{s.competency.nameEn}</span>)}</div>
-                          <div className="row mt12" style={{ maxWidth: 360 }}><div className="grow"><Bar value={(done / g.items.length) * 100} /></div><span className="xs muted">{done}/{g.items.length}</span></div>
-                        </div>
-                        <div className="right stack" style={{ gap: 8, alignItems: "flex-end" }}>
-                          <span className="small muted">{t("ครบกำหนด", "Due Date")} <b style={{ color: "var(--orange)" }}>{fmtDate(cycle!.selfDueDate, lang)}</b></span>
-                          <Badge tone={done === g.items.length ? "green" : done ? "blue" : "yellow"}>{done === g.items.length ? t("ครบแล้ว", "Done") : done ? t("กำลังทำ", "In progress") : t("รอดำเนินการ", "Pending")}</Badge>
-                          <Link href={`/me/assessment/${current.id}?g=${g.key}`} className="btn btn-primary">{editable ? (done ? t("ทำต่อ", "Continue") : t("เริ่มประเมิน", "Get Started")) : t("ดู", "View")}</Link>
-                        </div>
-                      </div>
-                    </Card>
-                  </div>
-                );
-              })}
-              <div>
-                <div className="bold">KPI</div><div className="xs muted" style={{ marginBottom: 8 }}>{t("ผลลัพธ์ของงาน (Key Performance Indicators)", "Work results (Key Performance Indicators)")}</div>
-                <Card>
-                  <div className="row" style={{ gap: 16 }}>
-                    <span className="icon-tile tone-green"><BarChart3 /></span>
-                    <div className="grow"><h3 style={{ fontSize: 16, fontWeight: 800 }}>KPI Self-Review</h3><div className="muted small">{t(`ประเมินตนเอง ${current.kpis.length} ตัวชี้วัด`, `Self-rate ${current.kpis.length} KPIs`)}</div></div>
-                    <Link href={`/me/assessment/${current.id}?g=KPI`} className="btn btn-primary">{editable ? t("ประเมิน KPI", "Rate KPIs") : t("ดู", "View")}</Link>
-                  </div>
-                </Card>
-              </div>
-            </>
-          )}
-        </>
-      ) : (
-        <Card title={t("ประวัติการประเมิน", "Assessment History")}>
-          {completed.length ? (
-            <div className="table-wrap"><table className="t">
-              <thead><tr><th>{t("รอบ", "Cycle")}</th><th>{t("ช่วงเวลา", "Period")}</th><th>{t("สถานะ", "Status")}</th><th>{t("คะแนนสมรรถนะ", "Competency")}</th><th>KPI</th><th>{t("คะแนนรวม", "Final")}</th><th /></tr></thead>
-              <tbody>{completed.map((a) => (
-                <tr key={a.id}>
-                  <td><b>{a.cycle.name}</b></td><td className="muted">{fmtDate(a.cycle.startDate, lang)} – {fmtDate(a.cycle.endDate, lang)}</td>
-                  <td><StatusBadge status={a.status} lang={lang} /></td><td><b>{num(a.competencyScore)}</b></td><td>{num(a.kpiScore)}</td><td><b style={{ color: "var(--primary)" }}>{num(a.finalScore)}</b> / 4</td>
-                  <td className="right"><Link href={`/me/assessment/${a.id}`} className="link">{t("ดูผล", "View result")} →</Link></td>
-                </tr>
-              ))}</tbody>
-            </table></div>
-          ) : <Empty title={t("ยังไม่มีประวัติ", "No history yet")} icon={<ClipboardCheck />} />}
-        </Card>
-      )}
-    </>
+    <V1Data value={{ currentCycle, pendingAssessments, completedAssessments, assessmentHistory }}>
+      <MyAssessmentPage />
+    </V1Data>
   );
 }

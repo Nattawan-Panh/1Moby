@@ -11,7 +11,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx db/seed.ts",
     "typecheck": "tsc --noEmit",
-    "cron:reminders": "node scripts/cron-reminders.mjs"
+    "cron:reminders": "node scripts/cron-reminders.mjs",
+    "css": "node scripts/scope-css.mjs && node scripts/scope-v1-css.mjs styles/v1.src.css app/v1.css && node scripts/scope-v1-css.mjs styles/v1-team.src.css app/v1-team.css"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -36,6 +37,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.34",
     "typescript": "^7.0.2"
   }
 }

@@ -258,3 +258,10 @@ export async function openNotification(fd: FormData) {
   redirect(n?.link || "/me/notifications");
 }
 
+
+export async function markNotificationRead(fd: FormData) {
+  const user = await requireUser();
+  await db.update(schema.notifications).set({ readAt: new Date() })
+    .where(and(eq(schema.notifications.id, String(fd.get("id"))), eq(schema.notifications.userId, user.id), isNull(schema.notifications.readAt)));
+  revalidatePath("/me", "layout");
+}
