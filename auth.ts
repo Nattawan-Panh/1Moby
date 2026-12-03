@@ -20,6 +20,9 @@ if (process.env.AUTH_MICROSOFT_ENTRA_ID_ID) {
     clientId: process.env.AUTH_MICROSOFT_ENTRA_ID_ID,
     clientSecret: process.env.AUTH_MICROSOFT_ENTRA_ID_SECRET,
     issuer: process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER,
+    authorization: { params: { scope: "openid profile email", prompt: "select_account" } },
+    // Some Entra accounts have no `email` claim; fall back to the sign-in name (UPN), which is the company e-mail.
+    profile: (p) => ({ id: p.sub, name: p.name, email: (p.email ?? p.preferred_username ?? "").toLowerCase(), image: null }),
   }));
 }
 if (process.env.AUTH_GOOGLE_ID) {
