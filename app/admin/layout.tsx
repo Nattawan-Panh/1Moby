@@ -1,5 +1,6 @@
-import { AppShell } from "@/components/layout/AppShell";
-
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return <AppShell role="admin">{children}</AppShell>;
+import { AppShell } from "@/components/app-shell";
+import { requireRole } from "@/lib/session";
+export default async function Layout({ children }: { children: React.ReactNode }) {
+  await requireRole("ADMIN");
+  return <AppShell area="admin">{children}</AppShell>;
 }

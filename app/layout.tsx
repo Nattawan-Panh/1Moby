@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import "./globals.css";
-import { AppProviders } from "@/providers/AppProviders";
+import { Flash } from "@/components/client";
+import { getLang } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "1Moby Competency Assessment & LMS Engagement System",
-  description: "Frontend demo for 1Moby competency, LMS, IDP, and engagement system",
+  description: "Competency assessment, IDP and gamified LMS for 1Moby",
+  icons: { icon: "/favicon.svg" },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const lang = await getLang();
   return (
-    <html lang="th" data-theme="light" suppressHydrationWarning>
+    <html lang={lang}>
       <body>
-        <AppProviders>{children}</AppProviders>
+        {children}
+        <Suspense><Flash /></Suspense>
       </body>
     </html>
   );

@@ -1,1 +1,0 @@
-export function LineChartCard() { return <div className="card"><h3>Line Chart</h3><div className="fake-chart"><span style={{height:"40%"}}/><span style={{height:"70%"}}/><span style={{height:"55%"}}/></div></div>; }

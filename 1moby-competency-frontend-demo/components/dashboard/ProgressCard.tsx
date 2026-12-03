@@ -1,1 +1,0 @@
-export function ProgressCard({ title, value }: { title: string; value: number }) { return <div className="card"><h3>{title}</h3><div className="progress-line"><span style={{ width: `${value}%` }} /></div></div>; }
