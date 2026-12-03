@@ -1,1 +1,0 @@
-export const mockCourses = [{ title: "Effective Team Communication", tag: "Collaboration", source: "AI Recommended" }, { title: "Project Planning Foundation", tag: "Project Execution", source: "Self-Enrolled" }];
