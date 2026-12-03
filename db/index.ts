@@ -9,7 +9,7 @@ const pool =
   new Pool({
     connectionString: process.env.DATABASE_URL,
     max: process.env.NODE_ENV === "production" ? 5 : 10,
-    ssl: process.env.DATABASE_SSL === "false" || /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "")
+    ssl: process.env.DATABASE_SSL === "false" || /localhost|127\.0\.0\.1|\.railway\.internal/.test(process.env.DATABASE_URL ?? "")
       ? undefined
       : { rejectUnauthorized: false },
   });

@@ -63,6 +63,44 @@ When `DEMO_MODE=true`, the login page shows one-click persona buttons.
 6. **Reminders.** `vercel.json` schedules `/api/cron/reminders` daily at 01:00 UTC (08:00 Bangkok).
 7. **Before go-live:** set `DEMO_MODE=false`, then import the real employee list in **Admin → User & Organization → Import**.
 
+## 2a. Deploy to Railway
+
+`railway.json` configures the deploy for you:
+
+- **Build:** `npm run build`
+- **Pre-deploy:** `npm run db:migrate`, so the schema is migrated automatically on every deploy
+- **Start:** `npm start`
+- **Healthcheck:** `/login`
+
+1. **Create the project.**
+   - In Railway, choose **New Project → Deploy from GitHub repo**, then select `1Moby`. This creates the web service.
+   - Click **+ New → Database → PostgreSQL** to add a database.
+2. **Set the web service variables** (Variables tab).
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (a reference variable; it uses the internal network, and SSL is turned off automatically) |
+   | `AUTH_SECRET` | Generate with `npx auth secret` |
+   | `AUTH_URL` | `https://<service>.up.railway.app` (Settings → Networking → **Generate Domain**) |
+   | `AUTH_TRUST_HOST` | `true` |
+   | `ALLOWED_EMAIL_DOMAIN` | `1moby.co.th` |
+   | `DEMO_MODE` | `true` while testing, `false` for production |
+   | `CRON_SECRET` | Any random string |
+
+   Add the SSO (`AUTH_MICROSOFT_ENTRA_ID_*`) and `SMTP_*` variables when you are ready. The Microsoft redirect URI is `https://<service>.up.railway.app/api/auth/callback/microsoft-entra-id`.
+3. **Deploy.** The first deploy migrates the database automatically.
+4. **Seed demo data (once).** From your computer, with the Railway CLI linked to the project:
+   ```bash
+   railway run --service Postgres -- sh -c 'DATABASE_URL=$DATABASE_PUBLIC_URL npm run db:seed'
+   ```
+   Alternatively, copy `DATABASE_PUBLIC_URL` from the Postgres service and run `DATABASE_URL=<public url> npm run db:seed`.
+5. **Daily reminders.**
+   1. Add another service from the same repo (**+ New → GitHub Repo → 1Moby**) and name it `cron`.
+   2. In its Settings, set **Custom Start Command** to `npm run cron:reminders`.
+   3. Set **Cron Schedule** to `0 1 * * *`, which is 08:00 Bangkok time.
+   4. Remove the pre-deploy command for this service.
+   5. Add these variables: `APP_URL=https://<service>.up.railway.app` and `CRON_SECRET` (the same value as the web service).
+
 ---
 
 ## 3. What is in the system
