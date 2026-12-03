@@ -12,6 +12,10 @@ const ERRORS: Record<string, { th: string; en: string }> = {
   not_registered: { th: "ไม่พบบัญชีนี้ในระบบ กรุณาติดต่อ HR/Admin", en: "This account is not registered. Please contact HR/Admin" },
   invalid: { th: "อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง", en: "Invalid email or password. Please try again." },
   AccessDenied: { th: "ไม่มีสิทธิ์เข้าใช้งาน", en: "Access denied" },
+  OAuthSignin: { th: "เชื่อมต่อ SSO ไม่สำเร็จ กรุณาลองใหม่หรือติดต่อ IT", en: "Could not start SSO sign-in. Try again or contact IT." },
+  OAuthCallbackError: { th: "SSO ส่งข้อมูลกลับมาไม่ถูกต้อง กรุณาลองใหม่หรือติดต่อ IT", en: "SSO sign-in failed. Try again or contact IT." },
+  OAuthAccountNotLinked: { th: "บัญชีนี้ผูกกับวิธีเข้าสู่ระบบอื่นแล้ว", en: "This account is linked to another sign-in method." },
+  Configuration: { th: "ระบบเข้าสู่ระบบตั้งค่าไม่ครบ กรุณาติดต่อผู้ดูแลระบบ", en: "Sign-in is not configured correctly. Please contact the administrator." },
 };
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ error?: string }> }) {

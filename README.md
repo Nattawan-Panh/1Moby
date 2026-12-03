@@ -103,6 +103,30 @@ When `DEMO_MODE=true`, the login page shows one-click persona buttons.
 
 ---
 
+## 2b. Turn on Microsoft 365 SSO
+
+The code is ready; SSO only needs an app registration in the company's Microsoft Entra ID (needs an Entra admin).
+
+1. Azure portal → **Microsoft Entra ID → App registrations → New registration**
+   - Name: `1Moby Competency`
+   - Supported account types: **Accounts in this organizational directory only (single tenant)**
+   - Redirect URI: platform **Web**, `https://<your-domain>/api/auth/callback/microsoft-entra-id`
+2. On the app's **Overview** copy the *Application (client) ID* and *Directory (tenant) ID*.
+3. **Certificates & secrets → New client secret** and copy the secret **Value** (shown once).
+4. **API permissions**: keep `Microsoft Graph → User.Read` (delegated); click **Grant admin consent** so staff are not asked.
+5. Set these variables on the web service (Railway → Variables) and redeploy:
+
+   | Variable | Value |
+   |---|---|
+   | `AUTH_MICROSOFT_ENTRA_ID_ID` | Application (client) ID |
+   | `AUTH_MICROSOFT_ENTRA_ID_SECRET` | client secret **Value** |
+   | `AUTH_MICROSOFT_ENTRA_ID_ISSUER` | `https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0` |
+
+The "Sign in with Microsoft" button appears automatically. Only `@1moby.co.th` accounts that already exist in **Admin → Users** (and are active) can sign in, so add or import people first; they need no password.
+Optional: under **Enterprise applications → 1Moby Competency → Properties** set *Assignment required* = Yes to limit who can use the app.
+
+Google Workspace instead: create an OAuth client (Web) in Google Cloud with redirect `https://<your-domain>/api/auth/callback/google` and set `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`.
+
 ## 3. What is in the system
 
 ### Employee and Manager personal pages (`/me/*`)
