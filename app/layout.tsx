@@ -11,7 +11,6 @@ import { getLang } from "@/lib/session";
 export const metadata: Metadata = {
   title: "1Moby Competency Assessment & LMS Engagement System",
   description: "Competency assessment, IDP and gamified LMS for 1Moby",
-  icons: { icon: "/favicon.svg" },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
