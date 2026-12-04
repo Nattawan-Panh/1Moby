@@ -47,8 +47,23 @@
   --line: #334155;
   --primary-50: rgba(0, 107, 255, 0.16);
   --primary-100: rgba(0, 107, 255, 0.3);
+  --orange-50: rgba(252, 76, 2, 0.18);
+  --yellow-50: rgba(245, 166, 35, 0.18);
+  --green-50: rgba(22, 163, 74, 0.2);
+  --red-50: rgba(239, 68, 68, 0.2);
+  --purple-50: rgba(124, 58, 237, 0.22);
+  --teal-50: rgba(13, 148, 136, 0.22);
   color: var(--text);
 }
+
+/* dark mode: surfaces that used fixed light colours */
+[data-theme="dark"] .nx .bar:is(.nx *, .nx, :not(.v1 *)) { background: #2b3446; }
+[data-theme="dark"] .nx .tabs a:not(.on) .n:is(.nx *, .nx, :not(.v1 *)) { background: #2b3446; }
+[data-theme="dark"] .nx .lesson-row.done:is(.nx *, .nx, :not(.v1 *)) { background: rgba(22, 163, 74, 0.14); border-color: rgba(22, 163, 74, 0.35); }
+[data-theme="dark"] .nx .input:is(.nx *, .nx, :not(.v1 *)),
+[data-theme="dark"] .nx .select:is(.nx *, .nx, :not(.v1 *)),
+[data-theme="dark"] .nx .textarea:is(.nx *, .nx, :not(.v1 *)) { border-color: var(--line); }
+[data-theme="dark"] .nx .tone-yellow:is(.nx *, .nx, :not(.v1 *)) { color: #fbbf24; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }

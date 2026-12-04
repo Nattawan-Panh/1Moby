@@ -6074,3 +6074,33 @@ html[lang="en"] .v1 .kpi-trend:not(.nx *) {
 .v1 .lesson-page .lesson-quiz-card .nx:not(.nx *) {
   gap: 12px;
 }
+
+/* added: keep the logout button in view — the menu scrolls, the footer stays */
+.v1 .sidebar-inner:not(.nx *) {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.v1 .sidebar-top:not(.nx *) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.v1 .sidebar-top .sidebar-nav:not(.nx *) {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.v1 .sidebar-footer:not(.nx *) {
+  flex-shrink: 0;
+}
+@media (max-width: 1080px) {
+  .v1 .sidebar-top:not(.nx *) {
+    flex: none;
+  }
+}
+
+/* added: page titles stay on one line (long admin titles wrapped word by word) */
+.v1 .topbar-title-area h1:not(.nx *) {
+  white-space: nowrap;
+}
