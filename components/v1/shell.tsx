@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLanguage, useTheme, type LocalizedText } from "./providers";
+import { adminNav, allNavItems } from "@/lib/nav";
 
 type Role = "employee" | "manager" | "admin";
-type NavItem = { label: LocalizedText; href: string };
+type NavItem = { label: LocalizedText; href: string; badge?: "notifications" | "approvals" };
 type NavGroup = { title: LocalizedText; items: NavItem[] };
 
 const mine: NavItem[] = [
@@ -35,6 +36,15 @@ const navigation: Record<Role, NavGroup[]> = {
     { title: { th: "Administration", en: "Administration" }, items: [{ label: { en: "Admin Console", th: "ระบบผู้ดูแล" }, href: "/admin/dashboard" }] }],
 };
 
+// Admin console menu: same items as before (lib/nav), drawn in the v1 sidebar style.
+const adminGroups: NavGroup[] = [
+  ...adminNav.map((g) => ({
+    title: g.title ? { th: g.title.th, en: g.title.en } : { th: "ภาพรวม", en: "Overview" },
+    items: g.items.map((i) => ({ label: { th: i.th, en: i.en }, href: i.href, badge: i.badge })),
+  })),
+  { title: { th: "พื้นที่ส่วนตัว", en: "My Space" }, items: [{ label: { th: "แดชบอร์ดของฉัน", en: "My Dashboard" }, href: "/me/dashboard" }] },
+];
+
 type Meta = { title: LocalizedText; subtitle: LocalizedText };
 const META: [string, Meta][] = [
   ["/me/dashboard", { title: { th: "Dashboard", en: "Dashboard" }, subtitle: { th: "Track your competency, learning progress, IDP, missions, and rewards.", en: "Track your competency, learning progress, IDP, missions, and rewards." } }],
@@ -55,30 +65,35 @@ const META: [string, Meta][] = [
 export type ShellUser = { name: string; position: string; role: "EMPLOYEE" | "MANAGER" | "ADMIN"; avatarText: string };
 const roleOf = (r: ShellUser["role"]): Role => (r === "ADMIN" ? "admin" : r === "MANAGER" ? "manager" : "employee");
 
-export function V1Sidebar({ user, unread }: { user: ShellUser; unread: number }) {
+export type ShellArea = "me" | "admin";
+
+export function V1Sidebar({ user, unread, approvals = 0, area = "me" }: { user: ShellUser; unread: number; approvals?: number; area?: ShellArea }) {
   const pathname = usePathname();
   const { text } = useLanguage();
   const role = roleOf(user.role);
+  const groups = area === "admin" ? adminGroups : navigation[role];
+  const counts = { notifications: unread, approvals };
   return (
     <aside className="sidebar">
       <div className="sidebar-inner">
-        <div>
-          <Link className="sidebar-logo" href="/me/dashboard">
+        <div className="sidebar-top">
+          <Link className="sidebar-logo" href={area === "admin" ? "/admin/dashboard" : "/me/dashboard"}>
             <img src="/images/logo-1moby-white.png" alt="1Moby" />
-            <div><strong>1Moby</strong><span>{role.toUpperCase()} Portal</span></div>
+            <div><strong>1Moby</strong><span>{area === "admin" ? "ADMIN CONSOLE" : `${role.toUpperCase()} Portal`}</span></div>
           </Link>
           <div className="sidebar-role-pill"><span className="sidebar-role-dot" />{role === "admin" ? "Admin" : role === "manager" ? "Manager" : "Employee"}</div>
           <nav className="sidebar-nav" aria-label={`${role} navigation`}>
-            {navigation[role].map((group) => (
+            {groups.map((group) => (
               <div key={group.title.en}>
                 <div className="nav-group-title">{text(group.title)}</div>
                 {group.items.map((item) => {
-                  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-                  const badge = item.href === "/me/notifications" && unread > 0;
+                  const active = pathname === item.href || (pathname.startsWith(`${item.href}/`) && item.href.split("/").length > 2);
+                  const count = item.badge ? counts[item.badge] : item.href === "/me/notifications" ? unread : 0;
+                  const badge = count > 0;
                   return (
                     <Link key={item.href} className={`nav-link ${active ? "active" : ""}`} href={item.href}>
                       <span>{text(item.label)}</span>
-                      {badge ? <span className="nav-count" style={{ marginLeft: "auto", background: "#FC4C02", color: "#fff", borderRadius: 999, fontSize: 11, fontWeight: 700, padding: "1px 7px" }}>{unread}</span> : <span className="nav-dot" />}
+                      {badge ? <span className="nav-count" style={{ marginLeft: "auto", background: "#FC4C02", color: "#fff", borderRadius: 999, fontSize: 11, fontWeight: 700, padding: "1px 7px" }}>{count > 99 ? "99+" : count}</span> : <span className="nav-dot" />}
                     </Link>
                   );
                 })}
@@ -96,11 +111,16 @@ export function V1Sidebar({ user, unread }: { user: ShellUser; unread: number })
   );
 }
 
-export function V1Topbar({ user }: { user: ShellUser }) {
+export function V1Topbar({ user, area = "me" }: { user: ShellUser; area?: ShellArea }) {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
   const { language, toggleLanguage, text } = useLanguage();
-  const meta = META.find(([k]) => (k.startsWith("/") ? pathname === k : pathname.includes(k)))?.[1] ?? META[0][1];
+  const adminItem = area === "admin"
+    ? [...allNavItems].sort((a, b) => b.href.length - a.href.length).find((i) => pathname === i.href || pathname.startsWith(`${i.href}/`))
+    : undefined;
+  const meta: Meta = adminItem
+    ? { title: { th: adminItem.th, en: adminItem.en }, subtitle: { th: adminItem.subTh ?? "", en: adminItem.subEn ?? "" } }
+    : META.find(([k]) => (k.startsWith("/") ? pathname === k : pathname.includes(k)))?.[1] ?? META[0][1];
   return (
     <header className="topbar">
       <div className="topbar-title-area">
@@ -109,8 +129,8 @@ export function V1Topbar({ user }: { user: ShellUser }) {
         <p className="topbar-welcome">{text({ th: "Welcome back,", en: "Welcome back," })} <strong>{user.name.split(" ")[0]}</strong></p>
       </div>
       <div className="top-actions">
-        <form className="search topbar-search" action="/me/learning/catalog">
-          <input name="q" aria-label="Search" placeholder={text({ th: "ค้นหาเมนู ข้อมูล หรือพนักงาน", en: "Search menus, records, or employees" })} />
+        <form className="search topbar-search" action={area === "admin" ? "/admin/users" : "/me/learning/catalog"}>
+          <input name="q" aria-label="Search" placeholder={area === "admin" ? text({ th: "ค้นหาพนักงาน…", en: "Search employees…" }) : text({ th: "ค้นหาเมนู ข้อมูล หรือพนักงาน", en: "Search menus, records, or employees" })} />
         </form>
         <button className="topbar-segmented topbar-theme-toggle" onClick={toggleTheme} type="button" aria-label="Toggle theme">
           <span className={theme === "light" ? "active" : ""}>☀️</span><span className={theme === "dark" ? "active" : ""}>🌙</span>
